@@ -1,0 +1,142 @@
+#include "io/stream_io.hpp"
+
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <stdexcept>
+#include <string>
+
+namespace {
+
+void check_true(bool cond, const char* msg, int line) {
+    if (!cond) {
+        std::cerr << "Assertion failed at line " << line << ": " << msg << '\n';
+        std::exit(1);
+    }
+}
+
+#define CHECK(expr) check_true(static_cast<bool>(expr), #expr, __LINE__)
+
+std::filesystem::path make_temp_dir(const std::string& name) {
+    const auto base = std::filesystem::temp_directory_path() / ("acos_lab2_test_" + name);
+    std::error_code ec;
+    std::filesystem::remove_all(base, ec);
+    std::filesystem::create_directories(base);
+    return base;
+}
+
+void test_end_to_end_generated_dataset() {
+    const auto dir = make_temp_dir("e2e");
+    const auto input_file = (dir / "contacts.txt").u8string();
+    const auto out_dir = (dir / "buckets").u8string();
+
+    const std::size_t generated = lab2::DatasetGenerator::generate_contacts_file(input_file, 2500, 123);
+    CHECK(generated == 2500);
+
+    lab2::PipelineRunOptions opts;
+    opts.input_path = input_file;
+    opts.output_dir = out_dir;
+    opts.key = lab2::IndexKey::Surname;
+    opts.threads = 4;
+    opts.chunk_size = 150;
+    opts.queue_capacity = 4;
+    opts.ordered_results = true;
+
+    const auto res = lab2::execute_contacts_pipeline(opts);
+    CHECK(res.stats.tasks_produced == 17);
+    CHECK(res.stats.tasks_succeeded == 17);
+    CHECK(res.stats.tasks_failed == 0);
+    CHECK(res.index.total_contacts() == 2500);
+    CHECK(res.invalid_lines == 0);
+    CHECK(res.write_report.records_written == 2500);
+    CHECK(res.write_report.files_written == res.index.bucket_count());
+    CHECK(res.index.find_letter("\xD0\x90") != nullptr);
+    CHECK(res.index.find_letter("\xD0\x91") != nullptr);
+
+    const auto a_file = std::filesystem::u8path(out_dir) / std::filesystem::u8path("\xD0\x90.txt");
+    CHECK(std::filesystem::exists(a_file));
+
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+}
+
+void test_bom_crlf_and_mixed_invalid_lines() {
+    const auto dir = make_temp_dir("bom");
+    const auto input_file = dir / "bom_contacts.txt";
+    const auto out_dir = (dir / "out").u8string();
+
+    {
+        std::ofstream f(input_file, std::ios::binary);
+        f << "\xEF\xBB\xBF"
+          << "{\xD0\x98\xD0\xB2\xD0\xB0\xD0\xBD\xD0\xBE\xD0\xB2; \xD0\x98\xD0\xB2\xD0\xB0\xD0\xBD; \xD0\x98\xD0\xB2\xD0\xB0\xD0\xBD\xD0\xBE\xD0\xB2\xD0\xB8\xD1\x87; +7001}\r\n"
+          << "\r\n"
+          << "corrupted_row\r\n"
+          << "{apple; Adam; A; +7002}\n"
+          << "{Egorov; Egor; Egorovich; +7003}\n";
+    }
+
+    lab2::PipelineRunOptions opts;
+    opts.input_path = input_file.u8string();
+    opts.output_dir = out_dir;
+    opts.key = lab2::IndexKey::Name;
+    opts.threads = 2;
+    opts.chunk_size = 2;
+    opts.queue_capacity = 2;
+
+    const auto res = lab2::execute_contacts_pipeline(opts);
+    CHECK(res.index.total_contacts() == 3);
+    CHECK(res.invalid_lines == 1);
+    CHECK(res.index.find_letter("A") != nullptr && res.index.find_letter("A")->size() == 1);
+    CHECK(res.index.find_letter("E") != nullptr && res.index.find_letter("E")->size() == 1);
+    CHECK(res.index.find_letter("\xD0\xB8") != nullptr && res.index.find_letter("\xD0\xB8")->size() == 1);
+
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+}
+
+void test_empty_input_file() {
+    const auto dir = make_temp_dir("empty");
+    const auto input_file = dir / "empty.txt";
+    const auto out_dir = (dir / "out").u8string();
+    {
+        std::ofstream f(input_file, std::ios::binary);
+    }
+
+    lab2::PipelineRunOptions opts;
+    opts.input_path = input_file.u8string();
+    opts.output_dir = out_dir;
+    opts.threads = 3;
+    opts.chunk_size = 100;
+
+    const auto res = lab2::execute_contacts_pipeline(opts);
+    CHECK(res.stats.tasks_produced == 0);
+    CHECK(res.index.total_contacts() == 0);
+    CHECK(res.write_report.files_written == 0);
+
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+}
+
+void test_missing_input_file_throws() {
+    lab2::PipelineRunOptions opts;
+    opts.input_path = "C:/nonexistent_dir_xyz/no_such_contacts.txt";
+    bool threw = false;
+    try {
+        lab2::execute_contacts_pipeline(opts);
+    } catch (const std::runtime_error&) {
+        threw = true;
+    }
+    CHECK(threw);
+}
+
+}
+
+int main() {
+    test_end_to_end_generated_dataset();
+    test_bom_crlf_and_mixed_invalid_lines();
+    test_empty_input_file();
+    test_missing_input_file_throws();
+    std::cout << "test_integration: all tests passed\n";
+    return 0;
+}
