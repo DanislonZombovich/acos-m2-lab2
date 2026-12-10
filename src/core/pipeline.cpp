@@ -32,7 +32,7 @@ public:
         if (!task) {
             return false;
         }
-        const std::uint64_t seq = next_seq_++;
+        const std::uint64_t seq = next_seq_;
         const std::string desc = task->description();
         result_queue_.register_task();
 
@@ -44,6 +44,7 @@ public:
             result_queue_.abort_unsubmitted_task();
             return false;
         }
+        ++next_seq_;
         ++submitted_count_;
         if (logger_ && logger_->enabled()) {
             std::ostringstream oss;
@@ -81,7 +82,11 @@ PipelineStats Pipeline::run(const ProducerCallback& producer, const ResultCallba
     stats.tasks_per_consumer.assign(config_.consumer_count, 0);
 
     BlockingQueue<QueuedTask> input_queue(config_.queue_capacity);
-    ResultQueue<TaskOutcome> result_queue(config_.ordered_results);
+    const std::size_t result_capacity =
+        config_.queue_capacity > 0
+            ? std::max<std::size_t>(config_.queue_capacity * 2, config_.consumer_count * 2)
+            : 0;
+    ResultQueue<TaskOutcome> result_queue(config_.ordered_results, result_capacity);
 
     std::thread producer_thread([&]() {
         QueueSubmitter submitter(input_queue, result_queue, logger_);
@@ -149,6 +154,37 @@ PipelineStats Pipeline::run(const ProducerCallback& producer, const ResultCallba
         });
     }
 
+    struct PipelineGuard {
+        BlockingQueue<QueuedTask>& input;
+        ResultQueue<TaskOutcome>& results;
+        std::thread& producer;
+        std::vector<std::thread>& workers;
+        bool joined = false;
+
+        ~PipelineGuard() {
+            if (!joined) {
+                input.close();
+                results.abort();
+                join_all();
+            }
+        }
+
+        void join_all() {
+            if (joined) {
+                return;
+            }
+            if (producer.joinable()) {
+                producer.join();
+            }
+            for (auto& worker : workers) {
+                if (worker.joinable()) {
+                    worker.join();
+                }
+            }
+            joined = true;
+        }
+    } guard{input_queue, result_queue, producer_thread, consumers};
+
     TaskOutcome outcome;
     while (result_queue.pop_result(outcome)) {
         if (outcome.worker_id < stats.tasks_per_consumer.size()) {
@@ -164,10 +200,7 @@ PipelineStats Pipeline::run(const ProducerCallback& producer, const ResultCallba
         }
     }
 
-    producer_thread.join();
-    for (auto& worker : consumers) {
-        worker.join();
-    }
+    guard.join_all();
 
     const auto finished_at = std::chrono::steady_clock::now();
     stats.elapsed_ms = std::chrono::duration<double, std::milli>(finished_at - started_at).count();

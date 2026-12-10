@@ -5,6 +5,7 @@
 #include <exception>
 #include <iomanip>
 #include <iostream>
+#include <limits>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -74,10 +75,15 @@ bool parse_size(std::string_view text, std::size_t& out) {
     if (text.empty()) {
         return false;
     }
+    for (unsigned char ch : text) {
+        if (ch < '0' || ch > '9') {
+            return false;
+        }
+    }
     try {
         std::size_t pos = 0;
         const unsigned long long val = std::stoull(std::string(text), &pos, 10);
-        if (pos != text.size()) {
+        if (pos != text.size() || val > static_cast<unsigned long long>(std::numeric_limits<std::size_t>::max())) {
             return false;
         }
         out = static_cast<std::size_t>(val);
@@ -125,6 +131,8 @@ int main(int argc, char* argv[]) {
     }
 #endif
 
+    const char* prog_name = utf8_args.empty() ? "contacts_pipeline" : utf8_args[0].c_str();
+
     lab2::PipelineRunOptions opts;
     const unsigned int hw = std::thread::hardware_concurrency();
     opts.threads = hw == 0 ? 4 : static_cast<std::size_t>(hw);
@@ -135,81 +143,81 @@ int main(int argc, char* argv[]) {
     std::string query_letter;
     bool benchmark = false;
 
-    for (std::size_t i = 1; i < utf8_args.size(); ++i) {
-        const std::string_view arg(utf8_args[i]);
-        auto next_val = [&](std::string_view flag) -> std::string {
-            if (i + 1 >= utf8_args.size()) {
-                throw std::invalid_argument("missing value for " + std::string(flag));
-            }
-            return utf8_args[++i];
-        };
-
-        if (arg == "-h" || arg == "--help") {
-            print_usage(utf8_args[0].c_str());
-            return 0;
-        }
-        if (arg == "--input") {
-            opts.input_path = next_val(arg);
-        } else if (arg == "--output") {
-            opts.output_dir = next_val(arg);
-        } else if (arg == "--key") {
-            const std::string val = next_val(arg);
-            const auto parsed_key = lab2::parse_index_key(val);
-            if (!parsed_key.has_value()) {
-                std::cerr << "Invalid --key: " << val << '\n';
-                return 1;
-            }
-            opts.key = *parsed_key;
-        } else if (arg == "--threads") {
-            if (!parse_size(next_val(arg), opts.threads) || opts.threads == 0) {
-                std::cerr << "Invalid --threads value\n";
-                return 1;
-            }
-        } else if (arg == "--chunk-size") {
-            if (!parse_size(next_val(arg), opts.chunk_size) || opts.chunk_size == 0) {
-                std::cerr << "Invalid --chunk-size value\n";
-                return 1;
-            }
-        } else if (arg == "--queue-capacity") {
-            if (!parse_size(next_val(arg), opts.queue_capacity)) {
-                std::cerr << "Invalid --queue-capacity value\n";
-                return 1;
-            }
-        } else if (arg == "--delay-ms") {
-            if (!parse_size(next_val(arg), opts.simulated_delay_ms)) {
-                std::cerr << "Invalid --delay-ms value\n";
-                return 1;
-            }
-        } else if (arg == "--ordered") {
-            opts.ordered_results = true;
-        } else if (arg == "--trace") {
-            opts.trace = true;
-        } else if (arg == "--benchmark") {
-            benchmark = true;
-        } else if (arg == "--query") {
-            query_letter = next_val(arg);
-        } else if (arg == "--generate") {
-            generate_path = next_val(arg);
-        } else if (arg == "--generate-count") {
-            if (!parse_size(next_val(arg), generate_count)) {
-                std::cerr << "Invalid --generate-count value\n";
-                return 1;
-            }
-        } else if (arg == "--seed") {
-            std::size_t tmp_seed = 0;
-            if (!parse_size(next_val(arg), tmp_seed)) {
-                std::cerr << "Invalid --seed value\n";
-                return 1;
-            }
-            seed = static_cast<std::uint64_t>(tmp_seed);
-        } else {
-            std::cerr << "Unknown argument: " << arg << '\n';
-            print_usage(utf8_args[0].c_str());
-            return 1;
-        }
-    }
-
     try {
+        for (std::size_t i = 1; i < utf8_args.size(); ++i) {
+            const std::string_view arg(utf8_args[i]);
+            auto next_val = [&](std::string_view flag) -> std::string {
+                if (i + 1 >= utf8_args.size()) {
+                    throw std::invalid_argument("missing value for " + std::string(flag));
+                }
+                return utf8_args[++i];
+            };
+
+            if (arg == "-h" || arg == "--help") {
+                print_usage(prog_name);
+                return 0;
+            }
+            if (arg == "--input") {
+                opts.input_path = next_val(arg);
+            } else if (arg == "--output") {
+                opts.output_dir = next_val(arg);
+            } else if (arg == "--key") {
+                const std::string val = next_val(arg);
+                const auto parsed_key = lab2::parse_index_key(val);
+                if (!parsed_key.has_value()) {
+                    std::cerr << "Invalid --key: " << val << '\n';
+                    return 1;
+                }
+                opts.key = *parsed_key;
+            } else if (arg == "--threads") {
+                if (!parse_size(next_val(arg), opts.threads) || opts.threads == 0) {
+                    std::cerr << "Invalid --threads value\n";
+                    return 1;
+                }
+            } else if (arg == "--chunk-size") {
+                if (!parse_size(next_val(arg), opts.chunk_size) || opts.chunk_size == 0) {
+                    std::cerr << "Invalid --chunk-size value\n";
+                    return 1;
+                }
+            } else if (arg == "--queue-capacity") {
+                if (!parse_size(next_val(arg), opts.queue_capacity)) {
+                    std::cerr << "Invalid --queue-capacity value\n";
+                    return 1;
+                }
+            } else if (arg == "--delay-ms") {
+                if (!parse_size(next_val(arg), opts.simulated_delay_ms)) {
+                    std::cerr << "Invalid --delay-ms value\n";
+                    return 1;
+                }
+            } else if (arg == "--ordered") {
+                opts.ordered_results = true;
+            } else if (arg == "--trace") {
+                opts.trace = true;
+            } else if (arg == "--benchmark") {
+                benchmark = true;
+            } else if (arg == "--query") {
+                query_letter = next_val(arg);
+            } else if (arg == "--generate") {
+                generate_path = next_val(arg);
+            } else if (arg == "--generate-count") {
+                if (!parse_size(next_val(arg), generate_count)) {
+                    std::cerr << "Invalid --generate-count value\n";
+                    return 1;
+                }
+            } else if (arg == "--seed") {
+                std::size_t tmp_seed = 0;
+                if (!parse_size(next_val(arg), tmp_seed)) {
+                    std::cerr << "Invalid --seed value\n";
+                    return 1;
+                }
+                seed = static_cast<std::uint64_t>(tmp_seed);
+            } else {
+                std::cerr << "Unknown argument: " << arg << '\n';
+                print_usage(prog_name);
+                return 1;
+            }
+        }
+
         if (!generate_path.empty()) {
             const std::size_t generated =
                 lab2::DatasetGenerator::generate_contacts_file(generate_path, generate_count, seed);
@@ -220,7 +228,7 @@ int main(int argc, char* argv[]) {
         }
 
         if (opts.input_path.empty()) {
-            print_usage(utf8_args[0].c_str());
+            print_usage(prog_name);
             return 1;
         }
 

@@ -120,7 +120,7 @@ void test_empty_input_file() {
 
 void test_missing_input_file_throws() {
     lab2::PipelineRunOptions opts;
-    opts.input_path = "C:/nonexistent_dir_xyz/no_such_contacts.txt";
+    opts.input_path = (std::filesystem::temp_directory_path() / "acos_nonexistent_dir_xyz" / "no_such_contacts.txt").u8string();
     bool threw = false;
     try {
         lab2::execute_contacts_pipeline(opts);

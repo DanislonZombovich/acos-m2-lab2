@@ -26,6 +26,9 @@ void test_utf8_cyrillic_and_ascii() {
     CHECK(lab2::first_letter_upper("\xD0\x81\xD0\xBB\xD0\xBA\xD0\xB8\xD0\xBD") == "\xD0\x81");
     CHECK(lab2::first_letter_upper("\xD1\x91\xD0\xB6\xD0\xB8\xD0\xBA\xD0\xBE\xD0\xB2") == "\xD0\x81");
     CHECK(lab2::first_letter_upper("   ") == "#");
+    CHECK(lab2::first_letter_upper("\xF4\x90\x80\x80") == "#");
+    CHECK(lab2::first_letter_upper("\xED\xA0\x80") == "#");
+    CHECK(lab2::first_letter_upper("\xC0\xAF") == "#");
 }
 
 void test_contact_parse_and_format() {
@@ -48,6 +51,8 @@ void test_contact_parse_and_format() {
     CHECK(!lab2::Contact::parse("{A; B; C; D; E}").has_value());
     CHECK(!lab2::Contact::parse("{; B; C; +7}").has_value());
     CHECK(!lab2::Contact::parse("{A; B; C; +7").has_value());
+    CHECK(!lab2::Contact::parse("A; B; C; +7}").has_value());
+    CHECK(!lab2::Contact::parse("{A; {B}; C; +7}").has_value());
 }
 
 void test_contact_index_merge_and_lookup() {

@@ -242,6 +242,83 @@ void test_pipeline_high_volume_unordered() {
     CHECK(sum == 500LL * 501LL);
 }
 
+void test_result_queue_ordered_gap_and_bounded_backpressure() {
+    {
+        lab2::ResultQueue<int> rq(true);
+        rq.register_task();
+        rq.register_task();
+        rq.register_task();
+        rq.abort_unsubmitted_task();
+        rq.mark_producer_finished();
+        rq.push_result(0, 10);
+        rq.push_result(2, 30);
+
+        std::vector<int> out;
+        int val = 0;
+        while (rq.pop_result(val)) {
+            out.push_back(val);
+        }
+        CHECK((out == std::vector<int>{10, 30}));
+        CHECK(rq.is_finished());
+    }
+
+    {
+        lab2::ResultQueue<int> rq(true, 2);
+        rq.register_task();
+        rq.register_task();
+        rq.register_task();
+        rq.mark_producer_finished();
+
+        std::atomic<bool> second_pushed{false};
+        rq.push_result(1, 200);
+        rq.push_result(2, 300);
+
+        std::thread blocked_pusher([&]() {
+            rq.register_task();
+            rq.push_result(3, 400);
+            second_pushed.store(true);
+        });
+        std::this_thread::sleep_for(std::chrono::milliseconds(30));
+        CHECK(!second_pushed.load());
+
+        rq.push_result(0, 100);
+        int v = 0;
+        CHECK(rq.pop_result(v) && v == 100);
+        CHECK(rq.pop_result(v) && v == 200);
+        blocked_pusher.join();
+        CHECK(second_pushed.load());
+        CHECK(rq.pop_result(v) && v == 300);
+        CHECK(rq.pop_result(v) && v == 400);
+        CHECK(!rq.pop_result(v));
+    }
+}
+
+void test_pipeline_aggregator_exception_joins_cleanly() {
+    lab2::PipelineConfig cfg;
+    cfg.consumer_count = 2;
+    cfg.queue_capacity = 2;
+    cfg.ordered_results = false;
+
+    lab2::Pipeline pipeline(cfg);
+    bool threw = false;
+    try {
+        pipeline.run(
+            [](lab2::TaskSubmitter& submitter) {
+                for (int i = 0; i < 20; ++i) {
+                    if (!submitter.submit(std::make_unique<DummyTask>(static_cast<std::uint64_t>(i), i, 5))) {
+                        break;
+                    }
+                }
+            },
+            [](lab2::TaskOutcome&) {
+                throw std::runtime_error("aggregator failure");
+            });
+    } catch (const std::runtime_error& ex) {
+        threw = (std::string(ex.what()) == "aggregator failure");
+    }
+    CHECK(threw);
+}
+
 }
 
 int main() {
@@ -251,6 +328,8 @@ int main() {
     test_pipeline_ordered_streaming_and_errors();
     test_pipeline_empty_and_producer_exception();
     test_pipeline_high_volume_unordered();
+    test_result_queue_ordered_gap_and_bounded_backpressure();
+    test_pipeline_aggregator_exception_joins_cleanly();
     std::cout << "test_pipeline: all tests passed\n";
     return 0;
 }

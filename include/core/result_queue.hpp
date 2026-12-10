@@ -12,8 +12,8 @@ namespace lab2 {
 template <typename T>
 class ResultQueue {
 public:
-    explicit ResultQueue(bool ordered = false)
-        : ordered_(ordered) {}
+    explicit ResultQueue(bool ordered = false, std::size_t max_pending = 0)
+        : ordered_(ordered), max_pending_(max_pending) {}
 
     ResultQueue(const ResultQueue&) = delete;
     ResultQueue& operator=(const ResultQueue&) = delete;
@@ -41,9 +41,36 @@ public:
         cv_.notify_all();
     }
 
-    void push_result(std::uint64_t seq_id, T result) {
+    void abort() {
         {
             std::lock_guard<std::mutex> lock(mutex_);
+            aborted_ = true;
+        }
+        cv_.notify_all();
+    }
+
+    void push_result(std::uint64_t seq_id, T result) {
+        {
+            std::unique_lock<std::mutex> lock(mutex_);
+            if (max_pending_ > 0) {
+                cv_.wait(lock, [this, seq_id]() {
+                    if (aborted_) {
+                        return true;
+                    }
+                    if (ordered_ && seq_id == next_seq_id_) {
+                        return true;
+                    }
+                    return pending_.size() < max_pending_;
+                });
+            }
+            if (aborted_) {
+                if (in_flight_ > 0) {
+                    --in_flight_;
+                }
+                lock.unlock();
+                cv_.notify_all();
+                return;
+            }
             pending_.emplace(seq_id, std::move(result));
             if (in_flight_ > 0) {
                 --in_flight_;
@@ -56,30 +83,44 @@ public:
         std::unique_lock<std::mutex> lock(mutex_);
         if (ordered_) {
             cv_.wait(lock, [this]() {
+                if (aborted_) {
+                    return true;
+                }
                 if (pending_.find(next_seq_id_) != pending_.end()) {
                     return true;
                 }
-                return producer_finished_ && in_flight_ == 0 && pending_.empty();
+                return producer_finished_ && in_flight_ == 0;
             });
+            if (aborted_) {
+                return false;
+            }
             auto it = pending_.find(next_seq_id_);
             if (it == pending_.end()) {
-                return false;
+                if (pending_.empty()) {
+                    return false;
+                }
+                it = pending_.begin();
+                next_seq_id_ = it->first;
             }
             out = std::move(it->second);
             pending_.erase(it);
             ++next_seq_id_;
+            lock.unlock();
+            cv_.notify_all();
             return true;
         }
 
         cv_.wait(lock, [this]() {
-            return !pending_.empty() || (producer_finished_ && in_flight_ == 0);
+            return aborted_ || !pending_.empty() || (producer_finished_ && in_flight_ == 0);
         });
-        if (pending_.empty()) {
+        if (aborted_ || pending_.empty()) {
             return false;
         }
         auto it = pending_.begin();
         out = std::move(it->second);
         pending_.erase(it);
+        lock.unlock();
+        cv_.notify_all();
         return true;
     }
 
@@ -100,12 +141,14 @@ public:
 
 private:
     const bool ordered_;
+    const std::size_t max_pending_;
     mutable std::mutex mutex_;
     std::condition_variable cv_;
     std::map<std::uint64_t, T> pending_;
     std::uint64_t next_seq_id_ = 0;
     std::size_t in_flight_ = 0;
     bool producer_finished_ = false;
+    bool aborted_ = false;
 };
 
 }

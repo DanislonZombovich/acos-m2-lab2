@@ -34,6 +34,12 @@ std::optional<Contact> Contact::parse(std::string_view line) {
         trimmed.remove_prefix(1);
         trimmed.remove_suffix(1);
         trimmed = trim_ascii_whitespace(trimmed);
+    } else if (trimmed.back() == '}') {
+        return std::nullopt;
+    }
+
+    if (trimmed.find('{') != std::string_view::npos || trimmed.find('}') != std::string_view::npos) {
+        return std::nullopt;
     }
 
     std::array<std::string_view, 4> fields;
