@@ -28,7 +28,7 @@ ctest --test-dir build --output-on-failure
 `CMakeLists.txt` сам проверяет наличие файлов следующих частей через `EXISTS`:
 - после влития Части 1 проект уже собирается и проходит `pipeline_tests` через `ctest`;
 - после влития Частей 1 и 2 собираются `lab2_core`, `lab2_domain` и проходят `pipeline_tests` + `contacts_tests`;
-- после влития всех трех частей собирается весь проект включая `contacts_pipeline` и все 3 набора тестов.
+- после влития всех трех частей собирается весь проект, включая `contacts_pipeline` и все 3 набора тестов.
 
 ### Часть 1. Даниил Егоров: сборка, ядро Producer -> Consumer (`BlockingQueue`, `ResultQueue`, `Pipeline`), тесты ядра и `README.md`
 

@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <chrono>
 #include <exception>
+#include <limits>
 #include <sstream>
 #include <thread>
 #include <utility>
@@ -82,13 +83,53 @@ PipelineStats Pipeline::run(const ProducerCallback& producer, const ResultCallba
     stats.tasks_per_consumer.assign(config_.consumer_count, 0);
 
     BlockingQueue<QueuedTask> input_queue(config_.queue_capacity);
+    const std::size_t max_half = std::numeric_limits<std::size_t>::max() / 2;
+    const std::size_t doubled_queue =
+        config_.queue_capacity > max_half ? std::numeric_limits<std::size_t>::max() : config_.queue_capacity * 2;
+    const std::size_t doubled_consumers =
+        config_.consumer_count > max_half ? std::numeric_limits<std::size_t>::max() : config_.consumer_count * 2;
     const std::size_t result_capacity =
         config_.queue_capacity > 0
-            ? std::max<std::size_t>(config_.queue_capacity * 2, config_.consumer_count * 2)
+            ? std::max<std::size_t>(doubled_queue, doubled_consumers)
             : 0;
     ResultQueue<TaskOutcome> result_queue(config_.ordered_results, result_capacity);
 
-    std::thread producer_thread([&]() {
+    std::thread producer_thread;
+    std::vector<std::thread> consumers;
+    consumers.reserve(config_.consumer_count);
+
+    struct PipelineGuard {
+        BlockingQueue<QueuedTask>& input;
+        ResultQueue<TaskOutcome>& results;
+        std::thread& producer;
+        std::vector<std::thread>& workers;
+        bool joined = false;
+
+        ~PipelineGuard() {
+            if (!joined) {
+                input.close();
+                results.abort();
+                join_all();
+            }
+        }
+
+        void join_all() {
+            if (joined) {
+                return;
+            }
+            if (producer.joinable()) {
+                producer.join();
+            }
+            for (auto& worker : workers) {
+                if (worker.joinable()) {
+                    worker.join();
+                }
+            }
+            joined = true;
+        }
+    } guard{input_queue, result_queue, producer_thread, consumers};
+
+    producer_thread = std::thread([&]() {
         QueueSubmitter submitter(input_queue, result_queue, logger_);
         try {
             if (producer) {
@@ -111,8 +152,6 @@ PipelineStats Pipeline::run(const ProducerCallback& producer, const ResultCallba
         }
     });
 
-    std::vector<std::thread> consumers;
-    consumers.reserve(config_.consumer_count);
     for (std::size_t worker_idx = 0; worker_idx < config_.consumer_count; ++worker_idx) {
         consumers.emplace_back([&, worker_idx]() {
             QueuedTask item;
@@ -153,37 +192,6 @@ PipelineStats Pipeline::run(const ProducerCallback& producer, const ResultCallba
             }
         });
     }
-
-    struct PipelineGuard {
-        BlockingQueue<QueuedTask>& input;
-        ResultQueue<TaskOutcome>& results;
-        std::thread& producer;
-        std::vector<std::thread>& workers;
-        bool joined = false;
-
-        ~PipelineGuard() {
-            if (!joined) {
-                input.close();
-                results.abort();
-                join_all();
-            }
-        }
-
-        void join_all() {
-            if (joined) {
-                return;
-            }
-            if (producer.joinable()) {
-                producer.join();
-            }
-            for (auto& worker : workers) {
-                if (worker.joinable()) {
-                    worker.join();
-                }
-            }
-            joined = true;
-        }
-    } guard{input_queue, result_queue, producer_thread, consumers};
 
     TaskOutcome outcome;
     while (result_queue.pop_result(outcome)) {
