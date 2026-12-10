@@ -116,6 +116,25 @@ void print_summary(const lab2::PipelineRunResult& res,
     std::cout << '\n';
 }
 
+void print_query_matches(const lab2::ContactIndex& index, std::string_view query_letter) {
+    if (query_letter.empty()) {
+        return;
+    }
+    const auto* matches = index.find_letter(query_letter);
+    std::cout << "=== Query [" << query_letter << "] ===\n";
+    if (!matches) {
+        std::cout << "No contacts found.\n";
+        return;
+    }
+    std::cout << "Found " << matches->size() << " contacts:\n";
+    for (std::size_t idx = 0; idx < matches->size() && idx < 20; ++idx) {
+        std::cout << "  " << (*matches)[idx].format() << '\n';
+    }
+    if (matches->size() > 20) {
+        std::cout << "  ... (" << (matches->size() - 20) << " more)\n";
+    }
+}
+
 }
 
 int main(int argc, char* argv[]) {
@@ -252,42 +271,13 @@ int main(int argc, char* argv[]) {
                       << par_res.stats.elapsed_ms << " ms\n"
                       << "Speedup: " << std::fixed << std::setprecision(2) << speedup << "x\n";
 
-            if (!query_letter.empty()) {
-                const auto* matches = par_res.index.find_letter(query_letter);
-                std::cout << "=== Query [" << query_letter << "] ===\n";
-                if (!matches) {
-                    std::cout << "No contacts found.\n";
-                } else {
-                    std::cout << "Found " << matches->size() << " contacts:\n";
-                    for (std::size_t idx = 0; idx < matches->size() && idx < 20; ++idx) {
-                        std::cout << "  " << (*matches)[idx].format() << '\n';
-                    }
-                    if (matches->size() > 20) {
-                        std::cout << "  ... (" << (matches->size() - 20) << " more)\n";
-                    }
-                }
-            }
+            print_query_matches(par_res.index, query_letter);
             return 0;
         }
 
         const auto res = lab2::execute_contacts_pipeline(opts);
         print_summary(res, opts);
-
-        if (!query_letter.empty()) {
-            const auto* matches = res.index.find_letter(query_letter);
-            std::cout << "=== Query [" << query_letter << "] ===\n";
-            if (!matches) {
-                std::cout << "No contacts found.\n";
-            } else {
-                std::cout << "Found " << matches->size() << " contacts:\n";
-                for (std::size_t idx = 0; idx < matches->size() && idx < 20; ++idx) {
-                    std::cout << "  " << (*matches)[idx].format() << '\n';
-                }
-                if (matches->size() > 20) {
-                    std::cout << "  ... (" << (matches->size() - 20) << " more)\n";
-                }
-            }
-        }
+        print_query_matches(res.index, query_letter);
         return 0;
     } catch (const std::exception& ex) {
         std::cerr << "Error: " << ex.what() << '\n';
