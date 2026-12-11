@@ -96,8 +96,11 @@ std::uint32_t to_upper_codepoint(std::uint32_t cp) {
     if (cp >= 0x0430u && cp <= 0x044Fu) {
         return cp - 0x20u;
     }
-    if (cp == 0x0451u) {
-        return 0x0401u;
+    if (cp >= 0x0450u && cp <= 0x045Fu) {
+        return cp - 0x50u;
+    }
+    if (cp == 0x0491u) {
+        return 0x0490u;
     }
     return cp;
 }

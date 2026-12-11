@@ -292,6 +292,58 @@ void test_result_queue_ordered_gap_and_bounded_backpressure() {
         CHECK(rq.pop_result(v) && v == 400);
         CHECK(!rq.pop_result(v));
     }
+
+    {
+        lab2::ResultQueue<int> rq(true, 2);
+        rq.register_task();
+        rq.register_task();
+        rq.register_task();
+        rq.register_task();
+        rq.abort_unsubmitted_task(0);
+        rq.push_result(1, 200);
+        rq.push_result(2, 300);
+
+        std::atomic<bool> third_pushed{false};
+        std::thread pusher([&]() {
+            rq.push_result(3, 400);
+            third_pushed.store(true);
+        });
+
+        int v = 0;
+        CHECK(rq.pop_result(v) && v == 200);
+        CHECK(rq.pop_result(v) && v == 300);
+        rq.mark_producer_finished();
+        pusher.join();
+        CHECK(third_pushed.load());
+        CHECK(rq.pop_result(v) && v == 400);
+        CHECK(!rq.pop_result(v));
+    }
+
+    {
+        lab2::ResultQueue<int> rq(true, 2);
+        rq.register_task();
+        rq.register_task();
+        rq.register_task();
+        rq.register_task();
+        rq.abort_unsubmitted_task();
+        rq.push_result(1, 20);
+        rq.push_result(2, 30);
+
+        std::thread pusher([&]() {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            rq.push_result(3, 40);
+            rq.mark_producer_finished();
+        });
+
+        std::vector<int> out;
+        int v = 0;
+        while (rq.pop_result(v)) {
+            out.push_back(v);
+        }
+        pusher.join();
+        CHECK((out == std::vector<int>{20, 30, 40}));
+        CHECK(rq.is_finished());
+    }
 }
 
 void test_pipeline_aggregator_exception_joins_cleanly() {
@@ -337,6 +389,27 @@ void test_trace_logger_and_zero_consumers() {
     CHECK(log_text.find("[Producer] queued seq=0") != std::string::npos);
     CHECK(log_text.find("[Consumer #0] started seq=0") != std::string::npos);
     CHECK(log_text.find("[Consumer #0] finished seq=0 status=ok") != std::string::npos);
+
+    std::streambuf* old_cout = std::cout.rdbuf();
+    std::ostringstream captured_cout;
+    std::cout.rdbuf(captured_cout.rdbuf());
+    try {
+        lab2::Pipeline owned_trace_pipeline({1, 2, true, true});
+        const auto owned_stats = owned_trace_pipeline.run(
+            [](lab2::TaskSubmitter& submitter) {
+                CHECK(submitter.submit(std::make_unique<DummyTask>(2, 9)));
+            },
+            [](lab2::TaskOutcome& outcome) {
+                CHECK(outcome.success);
+            });
+        CHECK(owned_stats.tasks_succeeded == 1);
+    } catch (...) {
+        std::cout.rdbuf(old_cout);
+        throw;
+    }
+    std::cout.rdbuf(old_cout);
+    CHECK(captured_cout.str().find("[Producer] queued seq=0") != std::string::npos);
+    CHECK(captured_cout.str().find("[Consumer #0] finished seq=0 status=ok") != std::string::npos);
 }
 
 }

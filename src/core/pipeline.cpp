@@ -42,7 +42,7 @@ public:
         item.task = std::move(task);
 
         if (!input_queue_.push(std::move(item))) {
-            result_queue_.abort_unsubmitted_task();
+            result_queue_.abort_unsubmitted_task(seq);
             return false;
         }
         ++next_seq_;

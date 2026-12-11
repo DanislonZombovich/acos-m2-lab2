@@ -16,8 +16,12 @@ void ContactIndex::add(Contact contact, IndexKey key) {
 void ContactIndex::merge(ContactIndex&& other) {
     for (auto& kv : other.buckets_) {
         auto& target = buckets_[kv.first];
-        target.reserve(target.size() + kv.second.size());
-        std::move(kv.second.begin(), kv.second.end(), std::back_inserter(target));
+        if (target.empty()) {
+            target = std::move(kv.second);
+        } else {
+            target.reserve(target.size() + kv.second.size());
+            std::move(kv.second.begin(), kv.second.end(), std::back_inserter(target));
+        }
     }
     total_contacts_ += other.total_contacts_;
     other.buckets_.clear();

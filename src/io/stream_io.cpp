@@ -56,7 +56,7 @@ std::string IndexFileWriter::safe_letter_filename(const std::string& key) {
         return "_other.txt";
     }
     for (unsigned char ch : key) {
-        if (ch < 0x20u || ch == '/' || ch == '\\' || ch == ':' || ch == '*' ||
+        if (ch <= 0x20u || ch == 0x7Fu || ch == '/' || ch == '\\' || ch == ':' || ch == '*' ||
             ch == '?' || ch == '"' || ch == '<' || ch == '>' || ch == '|') {
             std::ostringstream oss;
             oss << "_code";
@@ -71,6 +71,9 @@ std::string IndexFileWriter::safe_letter_filename(const std::string& key) {
 }
 
 WriteReport IndexFileWriter::write_buckets(const std::string& output_dir, const ContactIndex& index) {
+    if (output_dir.empty()) {
+        throw std::invalid_argument("output directory must not be empty");
+    }
     const std::filesystem::path dir_path = path_from_utf8(output_dir);
     std::filesystem::create_directories(dir_path);
 
@@ -102,6 +105,9 @@ WriteReport IndexFileWriter::write_buckets(const std::string& output_dir, const 
 std::size_t DatasetGenerator::generate_contacts_file(const std::string& path,
                                                      std::size_t count,
                                                      std::uint64_t seed) {
+    if (path.empty()) {
+        throw std::invalid_argument("output path must not be empty");
+    }
     const std::filesystem::path file_path = path_from_utf8(path);
     if (file_path.has_parent_path()) {
         std::filesystem::create_directories(file_path.parent_path());

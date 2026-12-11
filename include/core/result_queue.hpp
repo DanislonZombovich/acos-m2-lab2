@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <map>
 #include <mutex>
+#include <set>
 #include <utility>
 
 namespace lab2 {
@@ -37,6 +38,21 @@ public:
             if (in_flight_ > 0) {
                 --in_flight_;
             }
+            ++unknown_aborts_;
+        }
+        cv_.notify_all();
+    }
+
+    void abort_unsubmitted_task(std::uint64_t seq_id) {
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            if (in_flight_ > 0) {
+                --in_flight_;
+            }
+            if (seq_id >= next_seq_id_) {
+                skipped_seq_ids_.insert(seq_id);
+                advance_skipped_locked();
+            }
         }
         cv_.notify_all();
     }
@@ -57,8 +73,11 @@ public:
                     if (aborted_) {
                         return true;
                     }
-                    if (ordered_ && seq_id == next_seq_id_) {
-                        return true;
+                    if (ordered_) {
+                        advance_skipped_locked();
+                        if (seq_id <= next_seq_id_ || unknown_aborts_ > 0) {
+                            return true;
+                        }
                     }
                     return pending_.size() < max_pending_;
                 });
@@ -86,6 +105,7 @@ public:
                 if (aborted_) {
                     return true;
                 }
+                advance_skipped_locked();
                 if (pending_.find(next_seq_id_) != pending_.end()) {
                     return true;
                 }
@@ -94,17 +114,26 @@ public:
             if (aborted_) {
                 return false;
             }
+            advance_skipped_locked();
             auto it = pending_.find(next_seq_id_);
             if (it == pending_.end()) {
                 if (pending_.empty()) {
+                    unknown_aborts_ = 0;
                     return false;
                 }
                 it = pending_.begin();
                 next_seq_id_ = it->first;
+                while (!skipped_seq_ids_.empty() && *skipped_seq_ids_.begin() <= next_seq_id_) {
+                    skipped_seq_ids_.erase(skipped_seq_ids_.begin());
+                }
             }
             out = std::move(it->second);
             pending_.erase(it);
             ++next_seq_id_;
+            advance_skipped_locked();
+            if (pending_.empty() && in_flight_ == 0) {
+                unknown_aborts_ = 0;
+            }
             lock.unlock();
             cv_.notify_all();
             return true;
@@ -140,13 +169,21 @@ public:
     }
 
 private:
+    void advance_skipped_locked() {
+        while (skipped_seq_ids_.erase(next_seq_id_) > 0) {
+            ++next_seq_id_;
+        }
+    }
+
     const bool ordered_;
     const std::size_t max_pending_;
     mutable std::mutex mutex_;
     std::condition_variable cv_;
     std::map<std::uint64_t, T> pending_;
+    std::set<std::uint64_t> skipped_seq_ids_;
     std::uint64_t next_seq_id_ = 0;
     std::size_t in_flight_ = 0;
+    std::size_t unknown_aborts_ = 0;
     bool producer_finished_ = false;
     bool aborted_ = false;
 };

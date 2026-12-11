@@ -133,9 +133,28 @@ void test_missing_input_file_throws() {
 void test_safe_filenames_and_invalid_options() {
     CHECK(lab2::IndexFileWriter::safe_letter_filename("#") == "_other.txt");
     CHECK(lab2::IndexFileWriter::safe_letter_filename("") == "_other.txt");
+    CHECK(lab2::IndexFileWriter::safe_letter_filename(" ") == "_code_20.txt");
+    CHECK(lab2::IndexFileWriter::safe_letter_filename("\x7F") == "_code_7f.txt");
     CHECK(lab2::IndexFileWriter::safe_letter_filename("*") == "_code_2a.txt");
     CHECK(lab2::IndexFileWriter::safe_letter_filename("/") == "_code_2f.txt");
     CHECK(lab2::IndexFileWriter::safe_letter_filename("\xD0\x94") == "\xD0\x94.txt");
+
+    lab2::ContactIndex empty_idx;
+    bool threw_writer = false;
+    try {
+        lab2::IndexFileWriter::write_buckets("", empty_idx);
+    } catch (const std::invalid_argument&) {
+        threw_writer = true;
+    }
+    CHECK(threw_writer);
+
+    bool threw_gen = false;
+    try {
+        lab2::DatasetGenerator::generate_contacts_file("", 10);
+    } catch (const std::invalid_argument&) {
+        threw_gen = true;
+    }
+    CHECK(threw_gen);
 
     lab2::PipelineRunOptions bad_chunk;
     bad_chunk.input_path = "contacts.txt";
