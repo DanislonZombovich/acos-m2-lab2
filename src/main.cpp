@@ -1,11 +1,12 @@
 #include "domain/contact.hpp"
 #include "io/stream_io.hpp"
 
-#include <cstdlib>
+#include <charconv>
+#include <cstdint>
 #include <exception>
 #include <iomanip>
 #include <iostream>
-#include <limits>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -71,26 +72,29 @@ void print_usage(const char* prog) {
         << "  -h, --help               Show this help\n";
 }
 
-bool parse_size(std::string_view text, std::size_t& out) {
+template <typename T>
+bool parse_uint(std::string_view text, T& out) {
     if (text.empty()) {
         return false;
     }
-    for (unsigned char ch : text) {
-        if (ch < '0' || ch > '9') {
-            return false;
-        }
-    }
-    try {
-        std::size_t pos = 0;
-        const unsigned long long val = std::stoull(std::string(text), &pos, 10);
-        if (pos != text.size() || val > static_cast<unsigned long long>(std::numeric_limits<std::size_t>::max())) {
-            return false;
-        }
-        out = static_cast<std::size_t>(val);
-        return true;
-    } catch (...) {
+    T val = 0;
+    const char* begin = text.data();
+    const char* end = begin + text.size();
+    const auto res = std::from_chars(begin, end, val);
+    if (res.ec != std::errc{} || res.ptr != end) {
         return false;
     }
+    out = val;
+    return true;
+}
+
+const std::string& require_arg_value(const std::vector<std::string>& args,
+                                     std::size_t& index,
+                                     std::string_view flag) {
+    if (index + 1 >= args.size()) {
+        throw std::invalid_argument("missing value for " + std::string(flag));
+    }
+    return args[++index];
 }
 
 void print_summary(const lab2::PipelineRunResult& res,
@@ -165,31 +169,25 @@ int main(int argc, char* argv[]) {
     try {
         for (std::size_t i = 1; i < utf8_args.size(); ++i) {
             const std::string_view arg(utf8_args[i]);
-            auto next_val = [&](std::string_view flag) -> std::string {
-                if (i + 1 >= utf8_args.size()) {
-                    throw std::invalid_argument("missing value for " + std::string(flag));
-                }
-                return utf8_args[++i];
-            };
 
             if (arg == "-h" || arg == "--help") {
                 print_usage(prog_name);
                 return 0;
             }
             if (arg == "--input") {
-                opts.input_path = next_val(arg);
+                opts.input_path = require_arg_value(utf8_args, i, arg);
                 if (opts.input_path.empty()) {
                     std::cerr << "Invalid --input value\n";
                     return 1;
                 }
             } else if (arg == "--output") {
-                opts.output_dir = next_val(arg);
+                opts.output_dir = require_arg_value(utf8_args, i, arg);
                 if (opts.output_dir.empty()) {
                     std::cerr << "Invalid --output value\n";
                     return 1;
                 }
             } else if (arg == "--key") {
-                const std::string val = next_val(arg);
+                const std::string& val = require_arg_value(utf8_args, i, arg);
                 const auto parsed_key = lab2::parse_index_key(val);
                 if (!parsed_key.has_value()) {
                     std::cerr << "Invalid --key: " << val << '\n';
@@ -197,22 +195,22 @@ int main(int argc, char* argv[]) {
                 }
                 opts.key = *parsed_key;
             } else if (arg == "--threads") {
-                if (!parse_size(next_val(arg), opts.threads) || opts.threads == 0) {
+                if (!parse_uint(require_arg_value(utf8_args, i, arg), opts.threads) || opts.threads == 0) {
                     std::cerr << "Invalid --threads value\n";
                     return 1;
                 }
             } else if (arg == "--chunk-size") {
-                if (!parse_size(next_val(arg), opts.chunk_size) || opts.chunk_size == 0) {
+                if (!parse_uint(require_arg_value(utf8_args, i, arg), opts.chunk_size) || opts.chunk_size == 0) {
                     std::cerr << "Invalid --chunk-size value\n";
                     return 1;
                 }
             } else if (arg == "--queue-capacity") {
-                if (!parse_size(next_val(arg), opts.queue_capacity)) {
+                if (!parse_uint(require_arg_value(utf8_args, i, arg), opts.queue_capacity)) {
                     std::cerr << "Invalid --queue-capacity value\n";
                     return 1;
                 }
             } else if (arg == "--delay-ms") {
-                if (!parse_size(next_val(arg), opts.simulated_delay_ms)) {
+                if (!parse_uint(require_arg_value(utf8_args, i, arg), opts.simulated_delay_ms)) {
                     std::cerr << "Invalid --delay-ms value\n";
                     return 1;
                 }
@@ -223,29 +221,27 @@ int main(int argc, char* argv[]) {
             } else if (arg == "--benchmark") {
                 benchmark = true;
             } else if (arg == "--query") {
-                query_letter = next_val(arg);
+                query_letter = require_arg_value(utf8_args, i, arg);
                 if (query_letter.empty()) {
                     std::cerr << "Invalid --query value\n";
                     return 1;
                 }
             } else if (arg == "--generate") {
-                generate_path = next_val(arg);
+                generate_path = require_arg_value(utf8_args, i, arg);
                 if (generate_path.empty()) {
                     std::cerr << "Invalid --generate value\n";
                     return 1;
                 }
             } else if (arg == "--generate-count") {
-                if (!parse_size(next_val(arg), generate_count)) {
+                if (!parse_uint(require_arg_value(utf8_args, i, arg), generate_count)) {
                     std::cerr << "Invalid --generate-count value\n";
                     return 1;
                 }
             } else if (arg == "--seed") {
-                std::size_t tmp_seed = 0;
-                if (!parse_size(next_val(arg), tmp_seed)) {
+                if (!parse_uint(require_arg_value(utf8_args, i, arg), seed)) {
                     std::cerr << "Invalid --seed value\n";
                     return 1;
                 }
-                seed = static_cast<std::uint64_t>(tmp_seed);
             } else {
                 std::cerr << "Unknown argument: " << arg << '\n';
                 print_usage(prog_name);

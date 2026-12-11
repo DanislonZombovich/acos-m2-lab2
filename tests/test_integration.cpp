@@ -178,6 +178,38 @@ void test_safe_filenames_and_invalid_options() {
         threw_out = true;
     }
     CHECK(threw_out);
+
+    lab2::PipelineRunOptions bad_empty_in;
+    bad_empty_in.input_path.clear();
+    bool threw_empty_in = false;
+    try {
+        lab2::execute_contacts_pipeline(bad_empty_in);
+    } catch (const std::invalid_argument&) {
+        threw_empty_in = true;
+    }
+    CHECK(threw_empty_in);
+
+    const auto dir_input = make_temp_dir("dir_input");
+    lab2::PipelineRunOptions dir_opts;
+    dir_opts.input_path = dir_input.u8string();
+    bool threw_dir = false;
+    try {
+        lab2::execute_contacts_pipeline(dir_opts);
+    } catch (const std::runtime_error&) {
+        threw_dir = true;
+    }
+    CHECK(threw_dir);
+
+    const auto zero_file = (dir_input / "zero.txt").u8string();
+    CHECK(lab2::DatasetGenerator::generate_contacts_file(zero_file, 0) == 0);
+    lab2::ChunkedFileReader reader(zero_file);
+    CHECK(reader.is_open());
+    std::vector<std::string> chunk;
+    CHECK(!reader.read_chunk(0, chunk));
+    CHECK(!reader.read_chunk(10, chunk));
+
+    std::error_code ec;
+    std::filesystem::remove_all(dir_input, ec);
 }
 
 }

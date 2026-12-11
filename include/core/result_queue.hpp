@@ -66,35 +66,25 @@ public:
     }
 
     void push_result(std::uint64_t seq_id, T result) {
-        {
-            std::unique_lock<std::mutex> lock(mutex_);
-            if (max_pending_ > 0) {
-                cv_.wait(lock, [this, seq_id]() {
-                    if (aborted_) {
-                        return true;
-                    }
-                    if (ordered_) {
-                        advance_skipped_locked();
-                        if (seq_id <= next_seq_id_ || unknown_aborts_ > 0) {
-                            return true;
-                        }
-                    }
-                    return pending_.size() < max_pending_;
-                });
-            }
-            if (aborted_) {
-                if (in_flight_ > 0) {
-                    --in_flight_;
+        std::unique_lock<std::mutex> lock(mutex_);
+        if (max_pending_ > 0) {
+            cv_.wait(lock, [this, seq_id]() {
+                if (aborted_) {
+                    return true;
                 }
-                lock.unlock();
-                cv_.notify_all();
-                return;
-            }
-            pending_.emplace(seq_id, std::move(result));
-            if (in_flight_ > 0) {
-                --in_flight_;
-            }
+                if (ordered_ && (seq_id <= next_seq_id_ || unknown_aborts_ > 0)) {
+                    return true;
+                }
+                return pending_.size() < max_pending_;
+            });
         }
+        if (in_flight_ > 0) {
+            --in_flight_;
+        }
+        if (!aborted_) {
+            pending_.emplace(seq_id, std::move(result));
+        }
+        lock.unlock();
         cv_.notify_all();
     }
 
@@ -105,7 +95,6 @@ public:
                 if (aborted_) {
                     return true;
                 }
-                advance_skipped_locked();
                 if (pending_.find(next_seq_id_) != pending_.end()) {
                     return true;
                 }
@@ -114,7 +103,6 @@ public:
             if (aborted_) {
                 return false;
             }
-            advance_skipped_locked();
             auto it = pending_.find(next_seq_id_);
             if (it == pending_.end()) {
                 if (pending_.empty()) {

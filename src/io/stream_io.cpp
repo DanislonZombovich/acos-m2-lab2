@@ -5,10 +5,8 @@
 #include "domain/utf8_utils.hpp"
 
 #include <array>
-#include <iomanip>
 #include <memory>
 #include <random>
-#include <sstream>
 #include <stdexcept>
 #include <utility>
 
@@ -18,8 +16,17 @@ std::filesystem::path path_from_utf8(const std::string& utf8_path) {
     return std::filesystem::u8path(utf8_path);
 }
 
-ChunkedFileReader::ChunkedFileReader(const std::string& path)
-    : stream_(path_from_utf8(path), std::ios::binary) {}
+ChunkedFileReader::ChunkedFileReader(const std::string& path) {
+    if (path.empty()) {
+        return;
+    }
+    const std::filesystem::path file_path = path_from_utf8(path);
+    std::error_code ec;
+    if (std::filesystem::is_directory(file_path, ec)) {
+        return;
+    }
+    stream_.open(file_path, std::ios::binary);
+}
 
 bool ChunkedFileReader::read_chunk(std::size_t max_lines, std::vector<std::string>& out_lines) {
     out_lines.clear();
@@ -58,13 +65,15 @@ std::string IndexFileWriter::safe_letter_filename(const std::string& key) {
     for (unsigned char ch : key) {
         if (ch <= 0x20u || ch == 0x7Fu || ch == '/' || ch == '\\' || ch == ':' || ch == '*' ||
             ch == '?' || ch == '"' || ch == '<' || ch == '>' || ch == '|') {
-            std::ostringstream oss;
-            oss << "_code";
+            static constexpr char kHex[] = "0123456789abcdef";
+            std::string out = "_code";
             for (unsigned char b : key) {
-                oss << '_' << std::hex << std::setw(2) << std::setfill('0') << static_cast<unsigned>(b);
+                out.push_back('_');
+                out.push_back(kHex[(b >> 4) & 0x0Fu]);
+                out.push_back(kHex[b & 0x0Fu]);
             }
-            oss << ".txt";
-            return oss.str();
+            out += ".txt";
+            return out;
         }
     }
     return key + ".txt";
@@ -151,10 +160,10 @@ std::size_t DatasetGenerator::generate_contacts_file(const std::string& path,
         const char* name = kNames[name_dist(rng)];
         const char* patronymic = kPatronymics[pat_dist(rng)];
         out << '{' << surname << "; " << name << "; " << patronymic << "; +7-9"
-            << std::setw(2) << std::setfill('0') << (i % 90 + 10) << '-'
-            << std::setw(3) << std::setfill('0') << phone_mid(rng) << '-'
-            << std::setw(2) << std::setfill('0') << phone_tail(rng) << '-'
-            << std::setw(2) << std::setfill('0') << phone_tail(rng) << "}\n";
+            << (i % 90 + 10) << '-'
+            << phone_mid(rng) << '-'
+            << phone_tail(rng) << '-'
+            << phone_tail(rng) << "}\n";
     }
 
     out.flush();

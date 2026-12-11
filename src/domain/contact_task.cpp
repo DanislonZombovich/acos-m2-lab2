@@ -1,7 +1,6 @@
 #include "domain/contact_task.hpp"
 
 #include <chrono>
-#include <sstream>
 #include <thread>
 #include <utility>
 
@@ -21,9 +20,8 @@ ContactChunkTask::ContactChunkTask(std::uint64_t chunk_id,
 
 bool ContactChunkTask::process() {
     if (logger_ && logger_->enabled()) {
-        std::ostringstream oss;
-        oss << "[Task #" << chunk_id_ << "] processing " << lines_.size() << " lines...";
-        logger_->log(oss.str());
+        logger_->log("[Task #" + std::to_string(chunk_id_) + "] processing " +
+                     std::to_string(lines_.size()) + " lines...");
     }
 
     if (simulated_delay_ms_ > 0) {
@@ -44,10 +42,9 @@ bool ContactChunkTask::process() {
     lines_.shrink_to_fit();
 
     if (logger_ && logger_->enabled()) {
-        std::ostringstream oss;
-        oss << "[Task #" << chunk_id_ << "] done: parsed=" << parsed_count_
-            << ", invalid=" << invalid_count_;
-        logger_->log(oss.str());
+        logger_->log("[Task #" + std::to_string(chunk_id_) + "] done: parsed=" +
+                     std::to_string(parsed_count_) + ", invalid=" +
+                     std::to_string(invalid_count_));
     }
 
     return true;

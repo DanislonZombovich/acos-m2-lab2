@@ -2,7 +2,6 @@
 #include "domain/utf8_utils.hpp"
 
 #include <algorithm>
-#include <iterator>
 #include <utility>
 
 namespace lab2 {
@@ -23,7 +22,9 @@ void ContactIndex::merge(ContactIndex&& other) {
             target = std::move(kv.second);
         } else {
             target.reserve(target.size() + kv.second.size());
-            std::move(kv.second.begin(), kv.second.end(), std::back_inserter(target));
+            for (auto& contact : kv.second) {
+                target.push_back(std::move(contact));
+            }
         }
     }
     total_contacts_ += other.total_contacts_;

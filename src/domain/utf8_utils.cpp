@@ -90,7 +90,7 @@ std::string encode_codepoint(std::uint32_t cp) {
 }
 
 std::uint32_t to_upper_codepoint(std::uint32_t cp) {
-    if (cp >= static_cast<std::uint32_t>('a') && cp <= static_cast<std::uint32_t>('z')) {
+    if (cp >= 'a' && cp <= 'z') {
         return cp - 0x20u;
     }
     if (cp >= 0x0430u && cp <= 0x044Fu) {
