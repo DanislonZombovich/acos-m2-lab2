@@ -39,6 +39,7 @@ public:
 private:
     std::uint64_t chunk_id_;
     std::vector<std::string> lines_;
+    std::size_t line_count_ = 0;
     IndexKey key_;
     std::size_t simulated_delay_ms_;
     TraceLogger* logger_;

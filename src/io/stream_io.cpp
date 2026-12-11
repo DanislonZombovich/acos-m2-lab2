@@ -45,6 +45,9 @@ bool ChunkedFileReader::read_chunk(std::size_t max_lines, std::vector<std::strin
             out_lines.push_back(std::move(line));
         }
     }
+    if (stream_.bad()) {
+        throw std::runtime_error("failed while reading input file");
+    }
     return !out_lines.empty();
 }
 
@@ -161,6 +164,9 @@ PipelineRunResult execute_contacts_pipeline(const PipelineRunOptions& options) {
     }
     if (options.chunk_size == 0) {
         throw std::invalid_argument("chunk_size must be > 0");
+    }
+    if (options.write_output && options.output_dir.empty()) {
+        throw std::invalid_argument("output directory must not be empty");
     }
 
     TraceLogger logger(options.trace);

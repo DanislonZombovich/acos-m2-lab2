@@ -14,6 +14,7 @@ ContactChunkTask::ContactChunkTask(std::uint64_t chunk_id,
                                    TraceLogger* logger)
     : chunk_id_(chunk_id),
       lines_(std::move(lines)),
+      line_count_(lines_.size()),
       key_(key),
       simulated_delay_ms_(simulated_delay_ms),
       logger_(logger) {}
@@ -57,7 +58,7 @@ std::uint64_t ContactChunkTask::id() const {
 }
 
 std::string ContactChunkTask::description() const {
-    return "chunk#" + std::to_string(chunk_id_) + " (" + std::to_string(lines_.size()) + " lines)";
+    return "chunk#" + std::to_string(chunk_id_) + " (" + std::to_string(line_count_) + " lines)";
 }
 
 }

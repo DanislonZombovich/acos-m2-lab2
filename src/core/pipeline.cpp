@@ -82,6 +82,9 @@ PipelineStats Pipeline::run(const ProducerCallback& producer, const ResultCallba
     PipelineStats stats;
     stats.tasks_per_consumer.assign(config_.consumer_count, 0);
 
+    TraceLogger owned_logger(config_.trace);
+    TraceLogger* active_logger = logger_ ? logger_ : (config_.trace ? &owned_logger : nullptr);
+
     BlockingQueue<QueuedTask> input_queue(config_.queue_capacity);
     const std::size_t max_half = std::numeric_limits<std::size_t>::max() / 2;
     const std::size_t doubled_queue =
@@ -130,7 +133,7 @@ PipelineStats Pipeline::run(const ProducerCallback& producer, const ResultCallba
     } guard{input_queue, result_queue, producer_thread, consumers};
 
     producer_thread = std::thread([&]() {
-        QueueSubmitter submitter(input_queue, result_queue, logger_);
+        QueueSubmitter submitter(input_queue, result_queue, active_logger);
         try {
             if (producer) {
                 producer(submitter);
@@ -145,10 +148,10 @@ PipelineStats Pipeline::run(const ProducerCallback& producer, const ResultCallba
         stats.tasks_produced = submitter.submitted_count();
         input_queue.close();
         result_queue.mark_producer_finished();
-        if (logger_ && logger_->enabled()) {
+        if (active_logger && active_logger->enabled()) {
             std::ostringstream oss;
             oss << "[Producer] finished, total tasks=" << stats.tasks_produced;
-            logger_->log(oss.str());
+            active_logger->log(oss.str());
         }
     });
 
@@ -161,11 +164,11 @@ PipelineStats Pipeline::run(const ProducerCallback& producer, const ResultCallba
                 outcome.worker_id = worker_idx;
                 outcome.task = std::move(item.task);
 
-                if (logger_ && logger_->enabled()) {
+                if (active_logger && active_logger->enabled()) {
                     std::ostringstream oss;
                     oss << "[Consumer #" << worker_idx << "] started seq=" << outcome.seq_id
                         << " (" << outcome.task->description() << ")";
-                    logger_->log(oss.str());
+                    active_logger->log(oss.str());
                 }
 
                 try {
@@ -181,11 +184,11 @@ PipelineStats Pipeline::run(const ProducerCallback& producer, const ResultCallba
                     outcome.error = "unknown consumer exception";
                 }
 
-                if (logger_ && logger_->enabled()) {
+                if (active_logger && active_logger->enabled()) {
                     std::ostringstream oss;
                     oss << "[Consumer #" << worker_idx << "] finished seq=" << outcome.seq_id
                         << " status=" << (outcome.success ? "ok" : "error");
-                    logger_->log(oss.str());
+                    active_logger->log(oss.str());
                 }
 
                 result_queue.push_result(outcome.seq_id, std::move(outcome));

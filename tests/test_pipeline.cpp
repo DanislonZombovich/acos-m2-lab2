@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <memory>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -319,6 +320,25 @@ void test_pipeline_aggregator_exception_joins_cleanly() {
     CHECK(threw);
 }
 
+void test_trace_logger_and_zero_consumers() {
+    std::ostringstream oss;
+    lab2::TraceLogger logger(true, oss);
+    lab2::Pipeline pipeline({0, 2, false, true}, &logger);
+    const auto stats = pipeline.run(
+        [](lab2::TaskSubmitter& submitter) {
+            CHECK(submitter.submit(std::make_unique<DummyTask>(1, 5)));
+        },
+        [](lab2::TaskOutcome& outcome) {
+            CHECK(outcome.success);
+        });
+    CHECK(stats.tasks_per_consumer.size() == 1);
+    CHECK(stats.tasks_per_consumer[0] == 1);
+    const std::string log_text = oss.str();
+    CHECK(log_text.find("[Producer] queued seq=0") != std::string::npos);
+    CHECK(log_text.find("[Consumer #0] started seq=0") != std::string::npos);
+    CHECK(log_text.find("[Consumer #0] finished seq=0 status=ok") != std::string::npos);
+}
+
 }
 
 int main() {
@@ -330,6 +350,7 @@ int main() {
     test_pipeline_high_volume_unordered();
     test_result_queue_ordered_gap_and_bounded_backpressure();
     test_pipeline_aggregator_exception_joins_cleanly();
+    test_trace_logger_and_zero_consumers();
     std::cout << "test_pipeline: all tests passed\n";
     return 0;
 }

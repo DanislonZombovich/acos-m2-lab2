@@ -178,8 +178,16 @@ int main(int argc, char* argv[]) {
             }
             if (arg == "--input") {
                 opts.input_path = next_val(arg);
+                if (opts.input_path.empty()) {
+                    std::cerr << "Invalid --input value\n";
+                    return 1;
+                }
             } else if (arg == "--output") {
                 opts.output_dir = next_val(arg);
+                if (opts.output_dir.empty()) {
+                    std::cerr << "Invalid --output value\n";
+                    return 1;
+                }
             } else if (arg == "--key") {
                 const std::string val = next_val(arg);
                 const auto parsed_key = lab2::parse_index_key(val);
@@ -216,8 +224,16 @@ int main(int argc, char* argv[]) {
                 benchmark = true;
             } else if (arg == "--query") {
                 query_letter = next_val(arg);
+                if (query_letter.empty()) {
+                    std::cerr << "Invalid --query value\n";
+                    return 1;
+                }
             } else if (arg == "--generate") {
                 generate_path = next_val(arg);
+                if (generate_path.empty()) {
+                    std::cerr << "Invalid --generate value\n";
+                    return 1;
+                }
             } else if (arg == "--generate-count") {
                 if (!parse_size(next_val(arg), generate_count)) {
                     std::cerr << "Invalid --generate-count value\n";

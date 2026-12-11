@@ -130,6 +130,37 @@ void test_missing_input_file_throws() {
     CHECK(threw);
 }
 
+void test_safe_filenames_and_invalid_options() {
+    CHECK(lab2::IndexFileWriter::safe_letter_filename("#") == "_other.txt");
+    CHECK(lab2::IndexFileWriter::safe_letter_filename("") == "_other.txt");
+    CHECK(lab2::IndexFileWriter::safe_letter_filename("*") == "_code_2a.txt");
+    CHECK(lab2::IndexFileWriter::safe_letter_filename("/") == "_code_2f.txt");
+    CHECK(lab2::IndexFileWriter::safe_letter_filename("\xD0\x94") == "\xD0\x94.txt");
+
+    lab2::PipelineRunOptions bad_chunk;
+    bad_chunk.input_path = "contacts.txt";
+    bad_chunk.chunk_size = 0;
+    bool threw_chunk = false;
+    try {
+        lab2::execute_contacts_pipeline(bad_chunk);
+    } catch (const std::invalid_argument&) {
+        threw_chunk = true;
+    }
+    CHECK(threw_chunk);
+
+    lab2::PipelineRunOptions bad_out;
+    bad_out.input_path = "contacts.txt";
+    bad_out.output_dir.clear();
+    bad_out.write_output = true;
+    bool threw_out = false;
+    try {
+        lab2::execute_contacts_pipeline(bad_out);
+    } catch (const std::invalid_argument&) {
+        threw_out = true;
+    }
+    CHECK(threw_out);
+}
+
 }
 
 int main() {
@@ -137,6 +168,7 @@ int main() {
     test_bom_crlf_and_mixed_invalid_lines();
     test_empty_input_file();
     test_missing_input_file_throws();
+    test_safe_filenames_and_invalid_options();
     std::cout << "test_integration: all tests passed\n";
     return 0;
 }

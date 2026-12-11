@@ -83,11 +83,18 @@ void test_contact_chunk_task() {
     };
     lab2::ContactChunkTask task(42, std::move(lines), lab2::IndexKey::Surname);
     CHECK(task.id() == 42);
+    CHECK(task.description() == "chunk#42 (3 lines)");
     CHECK(task.process());
+    CHECK(task.description() == "chunk#42 (3 lines)");
     CHECK(task.parsed_count() == 2);
     CHECK(task.invalid_count() == 1);
     const auto* s_bucket = task.local_index().find_letter("S");
     CHECK(s_bucket != nullptr && s_bucket->size() == 2);
+
+    CHECK(lab2::parse_index_key("surname") == lab2::IndexKey::Surname);
+    CHECK(lab2::parse_index_key("name") == lab2::IndexKey::Name);
+    CHECK(lab2::parse_index_key("patronymic") == lab2::IndexKey::Patronymic);
+    CHECK(!lab2::parse_index_key("phone").has_value());
 }
 
 }
