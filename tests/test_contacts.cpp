@@ -77,6 +77,11 @@ void test_contact_index_merge_and_lookup() {
     const auto* p_bucket = idx1.find_letter("P");
     CHECK(p_bucket != nullptr && p_bucket->size() == 1);
     CHECK(idx1.find_letter("Z") == nullptr);
+
+    auto& self_ref = idx1;
+    idx1.merge(std::move(self_ref));
+    CHECK(idx1.total_contacts() == 3);
+    CHECK(idx1.bucket_count() == 2);
 }
 
 void test_contact_chunk_task() {

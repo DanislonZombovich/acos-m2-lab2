@@ -14,6 +14,9 @@ void ContactIndex::add(Contact contact, IndexKey key) {
 }
 
 void ContactIndex::merge(ContactIndex&& other) {
+    if (this == &other) {
+        return;
+    }
     for (auto& kv : other.buckets_) {
         auto& target = buckets_[kv.first];
         if (target.empty()) {
